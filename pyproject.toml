@@ -1,0 +1,20 @@
+[project]
+name = "youtube-video-downloader"
+version = "4.0.0"
+description = "Self-hosted web UI for downloading YouTube videos and playlists as MP4 or MP3"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+exclude = [".venv", "resources", "static", "templates"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B"]
+ignore = [
+    "E501",  # long lines tolerated in format-selector strings
+    "B008",  # Flask request usage
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

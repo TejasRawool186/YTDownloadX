@@ -32,3 +32,12 @@ FIX_LOG.md
 # OS specific files
 .DS_Store
 Thumbs.db
+
+.venv/
+__pycache__/
+.pytest_cache/
+
+
+images/
+.kiro/
+
