@@ -2,25 +2,43 @@
 Improved YouTube downloader Flask app with playlist support and QR codes.
 """
 
-import os
-import io
-import uuid
-import time
 import base64
-import socket
+import io
+import logging
+import os
 import shutil
+import socket
+import subprocess
+import tempfile
 import threading
 import urllib.parse
-from typing import Any, Dict, List, Optional
-from glob import glob
-from datetime import datetime
-
-from flask import Flask, request, jsonify, send_file, send_from_directory, render_template
-import yt_dlp
-import qrcode
-import logging
+import uuid
 import zipfile
-import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from glob import glob
+from typing import Any, Dict, Optional
+
+import qrcode
+import yt_dlp
+from flask import Flask, jsonify, render_template, request, send_file
+
+# Pure, side-effect-free helpers (unit tested in tests/test_core.py)
+from downloader_core import (
+    get_format_selector as _core_format_selector,
+)
+from downloader_core import (
+    is_final_file,
+    pick_preferred_files,
+    summarize_job,
+    validate_kind,
+    validate_resolution,
+    validate_selection_ids,
+    validate_url,
+)
+from downloader_core import (
+    sanitize_filename as sanitize_filename_impl,
+)
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -31,8 +49,13 @@ app = Flask(__name__)
 jobs: Dict[str, Dict[str, Any]] = {}
 jobs_lock = threading.Lock()
 
+# Shared background executor (one download at a time, reused across requests)
+EXECUTOR = ThreadPoolExecutor(max_workers=1)
+
 # Preferred server-side download root (kept outside project dir). Per-job subfolders will be created here.
-DOWNLOAD_ROOT = os.path.join(os.path.abspath(os.path.expanduser(os.getenv("YT_DOWNLOAD_ROOT", "/tmp/yt_web"))))
+DOWNLOAD_ROOT = os.path.abspath(
+    os.getenv("YT_DOWNLOAD_ROOT", os.path.join(tempfile.gettempdir(), "yt_web"))
+)
 os.makedirs(DOWNLOAD_ROOT, exist_ok=True)
 
 # Detect ffmpeg/ffprobe location so yt_dlp can use it even if PATH isn't loaded
@@ -55,12 +78,12 @@ def generate_qr_code(url):
         )
         qr.add_data(url)
         qr.make(fit=True)
-        
+
         img = qr.make_image(fill_color="black", back_color="white")
         buffer = io.BytesIO()
         img.save(buffer, format='PNG')
         buffer.seek(0)
-        
+
         img_str = base64.b64encode(buffer.getvalue()).decode()
         return f"data:image/png;base64,{img_str}"
     except Exception as e:
@@ -75,7 +98,7 @@ def resolve_base_url() -> str:
         host = request.host.split(":")[0]
         port = request.host.split(":")[1] if ":" in request.host else "5000"
         scheme = "https" if request.is_secure else "http"
-        
+
         # If localhost/127.0.0.1, try to get actual LAN IP for QR codes
         if host in ("127.0.0.1", "localhost"):
             try:
@@ -86,7 +109,7 @@ def resolve_base_url() -> str:
                 return f"{scheme}://{ip}:{port}/"
             except Exception:
                 pass
-        
+
         return request.host_url
     except RuntimeError:
         # When called outside request context (like in background thread)
@@ -102,46 +125,8 @@ def resolve_base_url() -> str:
 
 
 def get_format_selector(kind: str, resolution: Optional[str]) -> str:
-    """Get yt-dlp format selector string - optimized for speed and quality"""
-    if kind == "mp3":
-        return "bestaudio[ext=m4a]/bestaudio[ext=mp3]/bestaudio/best"
-    
-    max_h = None
-    if resolution:
-        digits = "".join(ch for ch in resolution if ch.isdigit())
-        max_h = digits if digits else None
-    
-    if max_h:
-        # More permissive format selection with many fallbacks
-        return (
-            f"best[height<={max_h}]/"
-            f"best[height<={max_h}][ext=mp4]/"
-            f"best[height<={max_h}][ext=webm]/"
-            f"best[height<={max_h}][ext=mkv]/"
-            f"bestvideo[height<={max_h}]+bestaudio/"
-            f"bestvideo[height<={max_h}][ext=mp4]+bestaudio/"
-            f"bestvideo[height<={max_h}][ext=webm]+bestaudio/"
-            f"bestvideo[height<={max_h}]+bestaudio[ext=m4a]/"
-            f"bestvideo[height<={max_h}]+bestaudio[ext=mp3]/"
-            f"worst[height<={max_h}]/"
-            f"worst"
-        )
-    
-    # For best available, very permissive format selection
-    return (
-        f"best/"
-        f"best[ext=mp4]/"
-        f"best[ext=webm]/"
-        f"best[ext=mkv]/"
-        f"bestvideo+bestaudio/"
-        f"bestvideo[ext=mp4]+bestaudio/"
-        f"bestvideo[ext=webm]+bestaudio/"
-        f"bestvideo+bestaudio[ext=m4a]/"
-        f"bestvideo+bestaudio[ext=mp3]/"
-        f"worst/"
-        f"worst[ext=mp4]/"
-        f"worst[ext=webm]"
-    )
+    """Thin wrapper over the pure helper in downloader_core (kept for API back-compat)."""
+    return _core_format_selector(validate_kind(kind), validate_resolution(resolution))
 
 
 def progress_hook(d, job_id):
@@ -149,14 +134,14 @@ def progress_hook(d, job_id):
     with jobs_lock:
         if job_id not in jobs:
             return
-        
+
         job = jobs[job_id]
         status = d.get('status')
         info = d.get('info_dict') or {}
         pl_index = info.get('playlist_index')
         title = info.get('title')
         filename = d.get('filename')
-        
+
         # Initialize items structure for playlist tracking
         if 'items' not in job:
             job['items'] = {}
@@ -166,7 +151,7 @@ def progress_hook(d, job_id):
                 item['title'] = title
             if filename:
                 item['filename'] = os.path.basename(filename)
-        
+
         if status == 'downloading':
             downloaded = d.get('downloaded_bytes', 0)
             total = d.get('total_bytes') or d.get('total_bytes_estimate')
@@ -209,33 +194,8 @@ def ffmpeg_bin(name: str) -> Optional[str]:
 
 
 def sanitize_filename(filename):
-    """Remove or replace problematic characters from filenames"""
-    import re
-    
-    # Replace problematic characters with underscores
-    invalid_chars = '<>:"/\\|?*#!'
-    for char in invalid_chars:
-        filename = filename.replace(char, '_')
-    
-    # Remove or replace emojis and special Unicode characters
-    # Keep basic Latin, numbers, and common punctuation
-    filename = re.sub(r'[^\w\s\-_\.\(\)\[\]]', '_', filename)
-    
-    # Remove multiple consecutive underscores
-    filename = re.sub(r'_+', '_', filename)
-    
-    # Remove leading/trailing underscores and dots
-    filename = filename.strip('_.')
-    
-    # Ensure filename is not empty
-    if not filename:
-        filename = 'video'
-    
-    # Limit length to avoid filesystem issues
-    if len(filename) > 200:
-        filename = filename[:200]
-    
-    return filename
+    """Remove or replace problematic characters from filenames (see downloader_core)."""
+    return sanitize_filename_impl(filename if isinstance(filename, str) else "")
 
 
 def transcode_to_mp4(input_path: str, output_path: str) -> bool:
@@ -245,36 +205,36 @@ def transcode_to_mp4(input_path: str, output_path: str) -> bool:
         if not ffmpeg:
             logger.error("FFmpeg not available for transcoding")
             return False
-        
+
         # Check if the input file exists and is readable
         if not os.path.isfile(input_path) or os.path.getsize(input_path) == 0:
             logger.error(f"Input file does not exist or is empty: {input_path}")
             return False
-            
+
         # Check if the input file contains video and audio streams
         probe_cmd = [
             ffmpeg, '-i', input_path, '-f', 'null', '-'
         ]
         probe_proc = subprocess.run(probe_cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='ignore')
-        
+
         # Check if the file has both video and audio streams
         stderr_output = probe_proc.stderr or ""
         has_video = 'Video:' in stderr_output
         has_audio = 'Audio:' in stderr_output
-        
+
         if not has_video:
             logger.error(f"Input file does not contain video stream: {input_path}")
             return False
-            
+
         if not has_audio:
             logger.warning(f"Input file does not contain audio stream: {input_path}")
-        
+
         # Check if the file is already in a compatible format
         if 'Video: h264' in probe_proc.stderr and 'Audio: aac' in probe_proc.stderr:
             # Already compatible, just copy
             shutil.copy2(input_path, output_path)
             return True
-            
+
         # Needs transcoding - ensure we preserve both video and audio
         if os.name == 'nt':  # Windows
             if has_audio:
@@ -284,22 +244,22 @@ def transcode_to_mp4(input_path: str, output_path: str) -> bool:
                 cmd = f'"{ffmpeg}" -y -i "{input_path}" -c:v libx264 -pix_fmt yuv420p -preset veryfast -movflags +faststart -an "{output_path}"'
         else:  # Unix/Linux
             if has_audio:
-                cmd = [ffmpeg, '-y', '-i', input_path, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', 
+                cmd = [ffmpeg, '-y', '-i', input_path, '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
                       '-preset', 'veryfast', '-movflags', '+faststart', '-c:a', 'aac', '-b:a', '192k', output_path]
             else:
                 # If no audio, create silent video
-                cmd = [ffmpeg, '-y', '-i', input_path, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', 
+                cmd = [ffmpeg, '-y', '-i', input_path, '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
                       '-preset', 'veryfast', '-movflags', '+faststart', '-an', output_path]
-        
+
         logger.info(f"Transcoding to MP4: {cmd}")
-        
+
         if os.name == 'nt':
             # On Windows, use shell=True with the command string
             proc = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='ignore')
         else:
             # On Unix, use the list format
             proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding='utf-8', errors='ignore')
-            
+
         if proc.returncode == 0 and os.path.isfile(output_path) and os.path.getsize(output_path) > 0:
             return True
         stderr_output = proc.stderr or ""
@@ -321,14 +281,14 @@ def download_worker(job_id, url, kind, resolution, selection_ids):
             jobs[job_id]['total_videos'] = len(selection_ids) if selection_ids else 1
             jobs[job_id]['items'] = {}
             jobs[job_id]['is_playlist'] = True if selection_ids else False
-        
+
         # Create per-job directory
         job_dir = os.path.join(DOWNLOAD_ROOT, job_id)
         os.makedirs(job_dir, exist_ok=True)
-        
+
         # Configure yt-dlp options
         format_selector = get_format_selector(kind, resolution)
-        
+
         ydl_opts = {
             'format': format_selector,
             'outtmpl': os.path.join(job_dir, '%(title)s.%(ext)s'),
@@ -357,105 +317,50 @@ def download_worker(job_id, url, kind, resolution, selection_ids):
             'max_sleep_interval': 5,  # Maximum sleep time
             'sleep_interval_subtitles': 1,  # Sleep for subtitles
         }
-        
+
         # For video downloads, be more flexible with format handling
         if kind == "mp4":
             # Don't force merge format, let yt-dlp choose the best available
             # ydl_opts['merge_output_format'] = 'mp4'  # Commented out to be more flexible
-            
+
             # Only add postprocessor if we really need conversion
             # ydl_opts['postprocessors'] = [
             #     {
-            #         'key': 'FFmpegVideoConvertor', 
+            #         'key': 'FFmpegVideoConvertor',
             #         'preferedformat': 'mp4'
             #     }
             # ]
             pass  # Empty block placeholder
-        
+
         if kind == "mp3":
             ydl_opts['postprocessors'] = [{
                 'key': 'FFmpegExtractAudio',
                 'preferredcodec': 'mp3',
                 'preferredquality': '192',
             }]
-        
+
         if FFMPEG_DIR:
             ydl_opts['ffmpeg_location'] = FFMPEG_DIR
             logger.info(f"Using FFmpeg from: {FFMPEG_DIR}")
         else:
             logger.warning("FFmpeg not found in resources/ffmpeg/bin or system PATH")
-        
-        # Handle playlist selection
-        selected_indices: List[int] = []
+
+        # Handle playlist selection (already validated to 1-based positive indices)
         if selection_ids:
-            try:
-                indices = [int(x) for x in selection_ids]
-                if any(i == 0 for i in indices):
-                    indices = [i + 1 for i in indices]
-                ydl_opts['playlist_items'] = ','.join(str(i) for i in indices)
-                selected_indices = indices
-            except Exception:
-                pass  # Ignore invalid selection IDs
-        
+            ydl_opts['playlist_items'] = ','.join(str(i) for i in selection_ids)
+
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             with jobs_lock:
                 jobs[job_id]['status'] = 'downloading'
             ydl.download([url])
-        
-        # After download, collect produced files inside job_dir
+
+        # After download, collect produced files inside job_dir (pure filter in downloader_core)
         files = sorted(glob(os.path.join(job_dir, "**"), recursive=True))
-        # Exclude temporary/intermediate files
-        def is_final_file(path: str) -> bool:
-            name = os.path.basename(path).lower()
-            if not os.path.isfile(path):
-                return False
-            # Exclude common temporary/intermediate suffixes
-            if name.endswith(('.part', '.ytdl', '.tmp', '.temp')):
-                return False
-            if '.part.' in name or '.ytdl.' in name or '.tmp.' in name or '.temp.' in name:
-                return False
-            if name.endswith(('.jpg', '.jpeg', '.png', '.webp', '.json', '.vtt', '.srt', '.txt')):
-                return False
-            # Include more video formats
-            return name.endswith((".mp4", ".mp3", ".m4a", ".webm", ".mkv", ".avi", ".mov", ".flv", ".wmv", ".3gp"))
-        
-        def has_video_stream(path: str) -> bool:
-            """Check if file contains video stream"""
-            try:
-                ffprobe = ffmpeg_bin('ffprobe')
-                if not ffprobe:
-                    return True  # Assume it has video if we can't check
-                
-                # More robust check with error handling
-                cmd = [ffprobe, '-v', 'quiet', '-select_streams', 'v:0', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', path]
-                proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=10, encoding='utf-8', errors='ignore')
-                
-                if proc.returncode != 0:
-                    stderr_output = proc.stderr or ""
-                    logger.warning(f"FFprobe failed for {path}: {stderr_output}")
-                    return True  # Assume it has video if probe fails
-                
-                stdout_output = proc.stdout or ""
-                return 'video' in stdout_output.lower()
-            except Exception as e:
-                logger.warning(f"Error checking video stream in {path}: {e}")
-                return True  # Assume it has video if we can't check
-        
-        downloaded_files = [p for p in files if is_final_file(p)]
-        
-        # For video downloads, be more lenient with file validation
-        if kind == 'mp4':
-            # Only filter out files if we're very sure they don't have video
-            valid_files = []
-            for p in downloaded_files:
-                if has_video_stream(p):
-                    valid_files.append(p)
-                else:
-                    # If validation fails, still include the file as it might work
-                    logger.warning(f"Video stream validation failed for {p}, but including anyway")
-                    valid_files.append(p)
-            downloaded_files = valid_files
-        
+        downloaded_files = [
+            p for p in files
+            if is_final_file(os.path.basename(p), os.path.isfile(p))
+        ]
+
         # Mark playlist status based on detected items
         with jobs_lock:
             if not jobs[job_id].get('is_playlist'):
@@ -463,19 +368,10 @@ def download_worker(job_id, url, kind, resolution, selection_ids):
                 detected_indices = list((jobs[job_id].get('items') or {}).keys())
                 jobs[job_id]['is_playlist'] = len(detected_indices) > 1
         is_playlist = jobs[job_id]['is_playlist']
-        
-        # For video, be more inclusive with file selection
-        final_candidates = downloaded_files
-        if kind == 'mp4':
-            # Prioritize common video formats but include all available
-            preferred_formats = ['.mp4', '.webm', '.mkv', '.avi', '.mov']
-            preferred_files = [p for p in downloaded_files if any(p.lower().endswith(ext) for ext in preferred_formats)]
-            if preferred_files:
-                final_candidates = preferred_files
-            else:
-                # If no preferred formats, use all available files
-                final_candidates = downloaded_files
-        
+
+        # For video, prefer common containers (pure helper in downloader_core)
+        final_candidates = pick_preferred_files(downloaded_files, kind)
+
         if not final_candidates:
             logger.error(f"No suitable final files for job {job_id}")
             # Try to find any files that might work
@@ -485,12 +381,12 @@ def download_worker(job_id, url, kind, resolution, selection_ids):
                 final_candidates = [max(all_files, key=lambda p: os.path.getsize(p))]
             else:
                 raise Exception("No output files produced. The video might be unavailable or restricted. Try a different video or check if the URL is correct.")
-        
+
         # Resolve base URL in the worker thread to ensure it's accessible from other devices
         base_url = resolve_base_url()
         with jobs_lock:
             jobs[job_id]['completed_at'] = datetime.now().isoformat()
-        
+
         if is_playlist and len(final_candidates) > 1:
             # ZIP only for playlist (multiple files)
             zip_name = f"{job_id}.zip"
@@ -515,14 +411,14 @@ def download_worker(job_id, url, kind, resolution, selection_ids):
             # Single output file
             best_file = max(final_candidates, key=lambda p: os.path.getsize(p))
             output_file = best_file
-            
+
             # Always transcode to ensure iOS compatibility
             if kind == 'mp4':
                 # Create a sanitized filename for the output
                 base_name = os.path.splitext(os.path.basename(best_file))[0]
                 sanitized_name = sanitize_filename(base_name) + '_ios.mp4'
                 mp4_out = os.path.join(job_dir, sanitized_name)
-                
+
                 # Try transcoding, but don't fail if it doesn't work
                 try:
                     ok = transcode_to_mp4(best_file, mp4_out)
@@ -531,14 +427,14 @@ def download_worker(job_id, url, kind, resolution, selection_ids):
                         # Remove original file to save space
                         try:
                             os.remove(best_file)
-                        except:
+                        except OSError:
                             pass
                         logger.info(f"Successfully transcoded to: {sanitized_name}")
                     else:
                         logger.warning("Transcode failed or produced empty file, using original")
                 except Exception as e:
                     logger.warning(f"Transcode failed with exception: {e}, using original file")
-            
+
             filename = os.path.basename(output_file)
             download_url = f"{base_url}download/{job_id}/{urllib.parse.quote(filename)}"
             qr_code = generate_qr_code(download_url)
@@ -554,7 +450,7 @@ def download_worker(job_id, url, kind, resolution, selection_ids):
                         'download_url': download_url,
                         'qr': qr_code,
                     })
-        
+
     except Exception as e:
         logger.exception(f"Download worker error for job {job_id}")
         with jobs_lock:
@@ -588,34 +484,36 @@ def contact():
 def get_metadata():
     """Get video metadata without downloading"""
     try:
-        data = request.get_json()
-        if not data or 'url' not in data:
-            return jsonify({'error': 'URL is required'}), 400
-        
-        url = data['url']
-        
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Request body must be a JSON object'}), 400
+
+        url = validate_url(data.get('url'))
+        if not url:
+            return jsonify({'error': 'A valid http(s) URL is required'}), 400
+
         ydl_opts = {
             'quiet': True,
             'skip_download': True,
             'extract_flat': False,
         }
-        
+
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=False)
-        
+
         if info.get('_type') == 'playlist' or info.get('entries'):
             # Playlist
             entries = []
             for entry in info.get('entries', []):
                 if not entry:
                     continue
-                
+
                 # Get available resolutions
                 resolutions = set()
                 for fmt in entry.get('formats', []):
                     if fmt.get('vcodec') != 'none' and fmt.get('height'):
                         resolutions.add(f"{fmt['height']}p")
-                
+
                 entries.append({
                     'id': entry.get('id'),
                     'title': entry.get('title'),
@@ -624,7 +522,7 @@ def get_metadata():
                     'thumbnail': entry.get('thumbnail'),
                     'resolutions': sorted(list(resolutions), key=lambda x: int(x[:-1]))
                 })
-            
+
             return jsonify({
                 'type': 'playlist',
                 'title': info.get('title'),
@@ -636,7 +534,7 @@ def get_metadata():
             for fmt in info.get('formats', []):
                 if fmt.get('vcodec') != 'none' and fmt.get('height'):
                     resolutions.add(f"{fmt['height']}p")
-            
+
             return jsonify({
                 'type': 'video',
                 'video': {
@@ -648,27 +546,30 @@ def get_metadata():
                     'resolutions': sorted(list(resolutions), key=lambda x: int(x[:-1]))
                 }
             })
-            
-    except Exception as e:
+
+    except Exception:
         logger.exception("Failed to get metadata")
-        return jsonify({'error': str(e)}), 400
+        return jsonify({'error': 'Could not fetch video information. The URL may be invalid, private, or the video unavailable.'}), 400
 
 
 @app.route('/api/download', methods=['POST'])
 def start_download():
-    """Start a download job"""
+    """Start a download job (validates all inputs before queuing)."""
     try:
-        data = request.get_json()
-        if not data or 'url' not in data:
-            return jsonify({'error': 'URL is required'}), 400
-        
-        url = data['url']
-        kind = data.get('kind', 'mp4')
-        resolution = data.get('resolution')
-        selection_ids = data.get('selection_ids', [])
-        
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({'error': 'Request body must be a JSON object'}), 400
+
+        url = validate_url(data.get('url'))
+        if not url:
+            return jsonify({'error': 'A valid http(s) URL is required'}), 400
+
+        kind = validate_kind(data.get('kind', 'mp4'))
+        resolution = validate_resolution(data.get('resolution'))
+        selection_ids = validate_selection_ids(data.get('selection_ids', []))
+
         job_id = str(uuid.uuid4())
-        
+
         with jobs_lock:
             jobs[job_id] = {
                 'id': job_id,
@@ -680,17 +581,15 @@ def start_download():
                 'base_url': resolve_base_url(),
                 'created_at': datetime.now().isoformat()
             }
-        
-        # Start download in background
-        import concurrent.futures
-        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
-        executor.submit(download_worker, job_id, url, kind, resolution, selection_ids)
-        
+
+        # Start download in background on a shared executor
+        EXECUTOR.submit(download_worker, job_id, url, kind, resolution, selection_ids)
+
         return jsonify({'job_id': job_id, 'status': 'queued'}), 202
-        
-    except Exception as e:
+
+    except Exception:
         logger.exception("Failed to start download")
-        return jsonify({'error': str(e)}), 500
+        return jsonify({'error': 'Failed to start download'}), 500
 
 
 @app.route('/api/progress/<job_id>', methods=['GET'])
@@ -700,31 +599,27 @@ def get_progress(job_id):
         job = jobs.get(job_id)
         if not job:
             return jsonify({'error': 'Job not found'}), 404
-        
-        items_arr = []
-        for k, v in sorted((job.get('items') or {}).items(), key=lambda kv: kv[0]):
-            items_arr.append({
-                'index': k,
-                'title': v.get('title'),
-                'progress': v.get('progress'),
-                'status': v.get('status'),
-                'filename': v.get('filename'),
-            })
-        
-        return jsonify({
-            'job_id': job_id,
-            'status': job.get('status', 'unknown'),
-            'progress': job.get('progress', 0),
-            'filename': job.get('filename'),
-            'eta': job.get('eta'),
-            'speed': job.get('speed'),
-            'current_video': job.get('current_video'),
-            'total_videos': job.get('total_videos'),
-            'download_url': job.get('download_url'),
-            'qr': job.get('qr'),
-            'items': items_arr,
-            'error': job.get('error')
-        })
+        payload = summarize_job(job)
+    payload['job_id'] = job_id
+    return jsonify(payload)
+
+
+@app.route('/api/status/<job_id>', methods=['GET'])
+def get_status(job_id):
+    """Alias of /api/progress kept for older clients."""
+    return get_progress(job_id)
+
+
+@app.route('/api/health', methods=['GET'])
+def health():
+    """Liveness/health endpoint for smoke tests, Docker and uptime monitors."""
+    ffmpeg_available = shutil.which('ffmpeg') is not None or FFMPEG_DIR is not None
+    return jsonify({
+        'status': 'ok',
+        'ffmpeg': 'available' if ffmpeg_available else 'missing (video remux/transcode disabled)',
+        'download_root': DOWNLOAD_ROOT,
+        'active_jobs': len(jobs),
+    })
 
 
 @app.route('/download/<job_id>/<path:filename>')
@@ -738,7 +633,7 @@ def download_file(job_id, filename):
         # Prevent directory traversal
         safe_path = os.path.normpath(os.path.abspath(os.path.join(job_dir, filename)))
         norm_job_dir = os.path.normpath(os.path.abspath(job_dir))
-        
+
         try:
             if os.path.commonpath([norm_job_dir, safe_path]) != norm_job_dir:
                 return jsonify({'error': 'Invalid filename'}), 400
@@ -749,8 +644,8 @@ def download_file(job_id, filename):
             return jsonify({'error': 'File not found'}), 404
 
         return send_file(safe_path, as_attachment=True)
-        
-    except Exception as e:
+
+    except Exception:
         logger.exception(f"Failed to serve file {filename} for job {job_id}")
         return jsonify({'error': 'Failed to serve file'}), 500
 
