@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.0.0] - 2026-12-04
+
+### 🛠️ Revival / Modernization Release
+
+### ✨ Added
+
+- **Automated test suite**: pytest unit tests for all pure logic (`tests/test_core.py`) and API integration tests with yt-dlp fully mocked (`tests/test_api.py`). 63 tests, no network required.
+- **New `downloader_core.py` module**: all side-effect-free logic (URL/kind/resolution/selection validation, filename sanitizing, yt-dlp format selectors, output-file filtering, job summarization) extracted from `app.py` and covered by regression tests.
+- **`GET /api/health`** endpoint reporting status, FFmpeg availability, and the download root - used by CI, Docker, and the smoke test.
+- **`GET /api/status/<job_id>`** alias for backward compatibility with older clients.
+- **Smoke-test script**: `python scripts/smoke_test.py [--live]` gives contributors a single command to verify a local setup.
+- **Pinned, minimal dependency set**: `requirements.txt` trimmed from a 100+ package pip-freeze (streamlit, scikit-learn, mysql-connector, pytube, ...) to the four packages the app actually imports; `requirements-dev.txt` added for pytest/ruff. `pyproject.toml` added with ruff and pytest config and `requires-python >= 3.11`.
+- **Rewritten CI (GitHub Actions)**: runs ruff lint, the pytest suite, a Python 3.11+ compatibility check, and the app import smoke on Python 3.11/3.12/3.13 for every PR and push, then builds the Docker image. Replaces the old workflow that installed the entire ML freeze and ran a print-based script.
+
+### 🔒 Fixed / Hardened
+
+- **Input validation on every API entrypoint**: `/api/download` and `/api/metadata` now reject non-JSON bodies, non-http(s) schemes (`javascript:`, `ftp:`, `file:`), oversized URLs, invalid `kind` values, unsupported resolutions, and malformed playlist selections - all with clean user-facing error messages instead of raw exception text.
+- **Download root default** now uses the OS temp directory on every platform (previously `/tmp/yt_web`, which is wrong on Windows).
+- **Bare `except:`** around post-transcode cleanup replaced with `except OSError`.
+- Per-request `ThreadPoolExecutor` leak fixed: one shared executor for all jobs.
+
+### 🔄 Changed
+
+- **README rewritten** with verified prerequisites, environment configuration table, and exact run/test commands.
+- Legacy print-based `test_app.py` removed (superseded by `tests/`).
+- Simplified yt-dlp format selectors (the old 10-fallback chains resolved to the same first match).
+
+### 🚀 Upgrade instructions (from 3.0.0)
+
+1. `git pull` and delete your old virtualenv if you installed the full `requirements.txt`.
+2. `python -m venv .venv` and activate it.
+3. `pip install -r requirements.txt` (4 packages instead of 100+).
+4. (Optional) `pip install -r requirements-dev.txt`, then `pytest tests -v` and `python scripts/smoke_test.py --live`.
+5. Start with `python app.py` as before, or use gunicorn/waitress for production.
+
+---
+
 ## [3.0.0] - 2025-11-30
 
 ### 🎉 Major Release - Production Ready
