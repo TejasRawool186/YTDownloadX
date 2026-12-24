@@ -1,8 +1,0 @@
-# Runtime dependencies (kept intentionally minimal).
-# The old requirements.txt was a full pip-freeze of an unrelated ML
-# environment (streamlit, scikit-learn, mysql-connector, ...) and none of
-# those packages are imported by this app.
-Flask==3.1.2
-yt-dlp>=2025.2.19
-qrcode>=8.0
-pillow>=11.0
