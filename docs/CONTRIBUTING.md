@@ -214,24 +214,26 @@ We follow PEP 8 with some modifications:
 def download_video(url: str, format: str = "mp4") -> dict:
     """
     Download a video from YouTube.
-    
+
     Args:
         url: YouTube video URL
         format: Output format (mp4 or mp3)
-        
+
     Returns:
         Dictionary with download status
     """
     if not url:
         raise ValueError("URL is required")
-    
+
     # Implementation here
     return {"status": "success"}
 
+
 # Bad
-def download_video(url,format="mp4"):
-    if not url:raise ValueError("URL is required")
-    return {"status":"success"}
+def download_video(url, format="mp4"):
+    if not url:
+        raise ValueError("URL is required")
+    return {"status": "success"}
 ```
 
 ### Key Points
