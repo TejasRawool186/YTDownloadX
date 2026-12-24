@@ -1,19 +1,40 @@
 [project]
-name = "youtube-video-downloader"
-version = "4.0.0"
-description = "Self-hosted web UI for downloading YouTube videos and playlists as MP4 or MP3"
-requires-python = ">=3.11"
+name = "ytdownloadx"
+version = "2.0.0-alpha"
+description = "Local-first media acquisition and conversion manager"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.14",
+    "argon2-cffi>=23.1",
+    "fastapi>=0.115",
+    "httpx>=0.27",
+    "itsdangerous>=2.2",
+    "pillow>=11.0",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.6",
+    "python-multipart>=0.0.12",
+    "qrcode>=8.0",
+    "sqlalchemy>=2.0",
+    "uvicorn[standard]>=0.32",
+    "yt-dlp>=2025.2.19",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.8",
+]
 
 [tool.ruff]
 line-length = 110
-target-version = "py311"
-exclude = [".venv", "resources", "static", "templates"]
+target-version = "py312"
+exclude = [".venv", "apps/web/node_modules", "apps/web/.next"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
 ignore = [
-    "E501",  # long lines tolerated in format-selector strings
-    "B008",  # Flask request usage
+    "B008",  # FastAPI Depends() in route signatures
 ]
 
 [tool.pytest.ini_options]
