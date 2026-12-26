@@ -143,7 +143,7 @@ export function mountExpedition(root) {
     JSON.parse(localStorage.getItem("ocean-discoveries") || "[]"),
   );
   let sound,
-    enabled = false,
+    enabled = true,
     job = {},
     radar = -20,
     alarm = -20,
@@ -456,18 +456,32 @@ export function mountExpedition(root) {
       ? document.exitFullscreen()
       : document.documentElement.requestFullscreen();
 
-  $("#audio").onclick = () => {
-    if (!sound) {
-      sound = soundscape();
-      enabled = true;
-    } else enabled = sound.toggle();
-    sound?.play("control");
+  function syncAudioIcon() {
     $("#waves").setAttribute(
       "d",
       enabled ? "M16 8q4 4 0 8m3-11q7 7 0 14" : "m17 10 5 5m0-5-5 5",
     );
     $("#audio").ariaLabel = enabled ? "Mute sound" : "Enable sound";
+  }
+
+  function unlockAudio() {
+    if (enabled && !sound) {
+      sound = soundscape();
+    }
+  }
+
+  $("#audio").onclick = () => {
+    if (!sound) {
+      sound = soundscape();
+      enabled = !enabled;
+      if (!enabled) sound.toggle();
+    } else enabled = sound.toggle();
+    if (enabled) sound?.play("control");
+    syncAudioIcon();
   };
+
+  window.addEventListener("pointerdown", unlockAudio, { once: true, passive: true });
+  window.addEventListener("keydown", unlockAudio, { once: true, passive: true });
   function go(d) {
     if (secondary()) return;
     wake();

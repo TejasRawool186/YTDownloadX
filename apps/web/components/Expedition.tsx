@@ -29,10 +29,10 @@ export function Expedition({ children }: { children: React.ReactNode }) {
           <nav aria-label="Primary">
             {secondary && <Link href="/">Surface</Link>}
           </nav>
-          <button id="audio" aria-label="Enable sound">
+          <button id="audio" aria-label="Mute sound">
             <svg viewBox="0 0 24 24">
               <path d="M3 9h4l6-5v16l-6-5H3z" />
-              <path id="waves" d="m17 10 5 5m0-5-5 5" />
+              <path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14" />
             </svg>
           </button>
           <button id="full" aria-label="Toggle fullscreen">
