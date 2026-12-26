@@ -31,15 +31,15 @@ newgrp docker
 
 ## 4. Clone & Configure Environment
 ```bash
-git clone https://github.com/TejasRawool186/Youtube_video_downloader.git
-cd Youtube_video_downloader
+git clone https://github.com/TejasRawool186/YTDownloadX.git
+cd YTDownloadX
 cp .env.example .env
 ```
 
 Edit `.env` (`nano .env`) and set:
 ```env
 YTDX_APP_MODE=local_private
-YTDX_PUBLIC_BASE_URL=https://YOUR-VERCEL-APP.vercel.app
+YTDX_PUBLIC_BASE_URL=https://ytdownloadx-app.vercel.app
 YTDX_SESSION_SECRET=put-a-long-random-string-here
 # Use your domain or <VM_EXTERNAL_IP>.sslip.io for automatic HTTPS via Caddy:
 BACKEND_DOMAIN=YOUR-VM-IP.sslip.io

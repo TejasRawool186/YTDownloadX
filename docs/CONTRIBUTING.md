@@ -110,7 +110,7 @@ Documentation improvements are always appreciated:
 
 ```bash
 # 1. Fork and clone the repository
-git clone https://github.com/TejasRawool186/Youtube_video_downloader.git
+git clone https://github.com/TejasRawool186/YTDownloadX.git
 cd ytdownloadx
 
 # 2. Create virtual environment

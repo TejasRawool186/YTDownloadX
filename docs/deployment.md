@@ -24,7 +24,7 @@ YTDownloadX consists of two parts:
 ### Required Environment Variables
 ```env
 YTDX_APP_MODE=local_private
-YTDX_PUBLIC_BASE_URL=https://your-app.vercel.app
+YTDX_PUBLIC_BASE_URL=https://ytdownloadx-app.vercel.app
 YTDX_SESSION_SECRET=replace-with-a-long-random-secret
 YTDX_MEDIA_ROOT=/data/media
 
@@ -33,16 +33,16 @@ YTDX_MIN_FREE_DISK_BYTES=2147483648
 YTDX_ARTIFACT_TTL_HOURS=24
 ```
 
-> **Note:** Set `YTDX_PUBLIC_BASE_URL` to your **Vercel URL** so generated QR codes and share links point to `https://your-app.vercel.app/api/v2/shares/...`, which Vercel proxies to your backend.
+> **Note:** Set `YTDX_PUBLIC_BASE_URL` to your **Vercel URL** (`https://ytdownloadx-app.vercel.app`) so generated QR codes and share links point to `https://ytdownloadx-app.vercel.app/api/v2/shares/...`, which Vercel proxies to your backend.
 
 ---
 
 ## 2. Deploying the Backend (Docker / VPS / Railway / Render)
 
 Use the provided Dockerfiles in `infra/`:
-- [infra/Dockerfile.api](file:///d:/Youtube_video_downloader/infra/Dockerfile.api) — FastAPI server on port `8000`
-- [infra/Dockerfile.worker](file:///d:/Youtube_video_downloader/infra/Dockerfile.worker) — Background `yt-dlp` + `FFmpeg` worker
-- [infra/docker-compose.yml](file:///d:/Youtube_video_downloader/infra/docker-compose.yml) — Runs API, Worker, and Web together with a shared `media_data` volume
+- [infra/Dockerfile.api](../infra/Dockerfile.api) — FastAPI server on port `8000`
+- [infra/Dockerfile.worker](../infra/Dockerfile.worker) — Background `yt-dlp` + `FFmpeg` worker
+- [infra/docker-compose.yml](../infra/docker-compose.yml) — Runs API, Worker, and Web together with a shared `media_data` volume
 
 If deploying only API + Worker on a VPS (for example, GCP `e2-micro` Always Free — see [docs/gcp-deploy.md](gcp-deploy.md)) for Vercel to connect to:
 ```bash

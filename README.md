@@ -6,8 +6,11 @@ A fast, pixel-art **YouTube Video & Playlist Downloader** and local media conver
 
 - **YouTube URL & Playlist Downloader:** Paste a video or playlist URL, preview thumbnails and real available resolutions (up to 4K/8K), select individual playlist items, and download video (MP4/MKV) or audio (MP3, AAC, Opus, FLAC, WAV).
 - **Local File Conversion:** Upload local video/audio files in chunks and remux or transcode via FFmpeg.
-- **Persistent Queue & History:** Leased background worker survives restarts; download individual files, Zip64 (`ZIP_STORED`) archives, or expiring mobile QR shares.
-- **Zero-Login Local Mode:** Runs immediately in `local_private` mode with no sign-up required (optional `hosted_auth` mode available).
+- **Mobile QR & ZIP Delivery:** Download individual files, Zip64 (`ZIP_STORED`) archives for playlists, or scan an expiring QR code straight to your phone.
+- **Zero-Login Local Mode:** Runs immediately in `local_private` mode with no sign-up or login required.
+
+**Live Frontend:** https://ytdownloadx-app.vercel.app  
+**Repository:** https://github.com/TejasRawool186/YTDownloadX
 
 ## Architecture
 

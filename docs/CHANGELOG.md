@@ -313,7 +313,7 @@ python test_app.py
 - **Live Demo:** https://ytdownloadx.curiositybytejas.cloud/
 - **Video Demo:** https://youtu.be/oyjuRt3NIJU
 - **Documentation:** See DOCUMENTATION.md
-- **Issues:** https://github.com/TejasRawool186/Youtube_video_downloader/issues
+- **Issues:** https://github.com/TejasRawool186/YTDownloadX/issues
 - **Email:** tejasrawool186@gmail.com
 
 ---
