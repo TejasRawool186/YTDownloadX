@@ -1,0 +1,262 @@
+@import "tailwindcss";
+
+:root {
+  --sky-top: #d9f1f7;
+  --sky-bottom: #a9dceb;
+  --ocean-surface: #13547a;
+  --ocean-sunlight: #0a3654;
+  --ocean-twilight: #062136;
+  --ocean-midnight: #031220;
+  --ocean-abyss: #020811;
+
+  --surface: #081e30;
+  --surface-elevated: #0c2942;
+  --inset: #eef6fa;
+  --inset-ink: #071928;
+  --text: #eef6fa;
+  --muted: #8cb2cc;
+  --border: #1b496b;
+  --border-strong: #2d6f9e;
+
+  --coral: #ff4d4d;
+  --coral-hover: #ff6666;
+  --cyan: #38bdf8;
+  --mint: #34d399;
+  --amber: #fbbf24;
+
+  --font-sans:
+    "Space Grotesk", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono:
+    "IBM Plex Mono", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  --font-pixel:
+    "Silkscreen", "Cascadia Mono", "Consolas", ui-monospace, monospace;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: linear-gradient(
+    180deg,
+    var(--ocean-sunlight) 0%,
+    var(--ocean-twilight) 35%,
+    var(--ocean-midnight) 70%,
+    var(--ocean-abyss) 100%
+  );
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font-sans);
+}
+
+.font-display {
+  font-family: var(--font-pixel);
+}
+
+.font-mono-ui {
+  font-family: var(--font-mono);
+}
+
+/* Chromatic 3D pixel title like deep-sea pixel hero */
+.pixel-title-chromatic {
+  color: #091521;
+  text-shadow:
+    -3px 0 0 rgba(56, 189, 248, 0.85),
+    3px 0 0 rgba(255, 77, 77, 0.85),
+    0 4px 0 rgba(9, 21, 33, 0.18);
+}
+
+/* Crisp 2px pixel HUD box with hard drop shadow */
+.pixel-box {
+  background: rgba(8, 30, 48, 0.9);
+  border: 2px solid var(--border-strong);
+  box-shadow: 4px 4px 0 #020811;
+}
+
+.pixel-btn {
+  border: 2px solid #020811;
+  box-shadow: 3px 3px 0 #020811;
+  transition:
+    transform 80ms steps(2),
+    box-shadow 80ms steps(2),
+    background-color 120ms ease;
+}
+
+.pixel-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #020811;
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #020811;
+}
+
+/* Subtle diagonal underwater light rays */
+.light-rays {
+  background-image: repeating-linear-gradient(
+    -24deg,
+    rgba(169, 220, 235, 0.04) 0px,
+    rgba(169, 220, 235, 0.04) 24px,
+    transparent 24px,
+    transparent 96px
+  );
+}
+
+@keyframes pixel-bob {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes pixel-drift {
+  0%,
+  100% {
+    transform: translateX(0px);
+  }
+  50% {
+    transform: translateX(10px);
+  }
+}
+
+@keyframes radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-bob {
+  animation: pixel-bob 3.2s steps(4) infinite;
+}
+
+.animate-drift {
+  animation: pixel-drift 7s steps(8) infinite;
+}
+
+.animate-radar {
+  animation: radar-sweep 5s linear infinite;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-bob,
+  .animate-drift,
+  .animate-radar {
+    animation: none !important;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+@font-face {
+  font-family: Press;
+  src: url(/deep-dive/press-start-2p-latin-400-normal.woff2);
+  font-display: swap;
+}
+@font-face {
+  font-family: Pixel;
+  src: url(/deep-dive/pixelify-sans-latin-400-normal.woff2);
+  font-display: swap;
+}
+:root {
+  --font-pixel: Pixel, monospace;
+  --text: #fff8dd;
+  --surface: #092740;
+  --surface-elevated: #123b56;
+  --cyan: #89ecdf;
+  --muted: #b4d4e5;
+  --border-strong: #5794a7;
+}
+
+.dive-logo {
+  image-rendering: pixelated;
+  background: transparent url(/deep-dive/submarine-body.png) center/contain
+    no-repeat;
+  width: 60px;
+  border: 0;
+  box-shadow: none;
+}
+body > header .font-display {
+  font: 12px Press;
+  letter-spacing: 0;
+}
+body > header nav a {
+  font: 17px Pixel;
+  text-transform: none;
+}
+body > header nav a:last-child,
+.pixel-btn[class*="bg-[var(--coral)]"] {
+  background: #ffca49;
+  color: #092740;
+  box-shadow:
+    inset 0 3px #fff0a0,
+    inset 0 -4px #df8926,
+    0 3px #020811;
+}
+.pixel-btn,
+button {
+  cursor: pointer;
+}
+.pixel-btn:hover:enabled {
+  filter: brightness(1.12);
+}
+.pixel-box {
+  background: #092740f7;
+}
+.dive-hud button {
+  font: 16px Pixel;
+  background: #092740;
+  color: #a1fff3;
+  padding: 6px 12px;
+}
+@media (max-width: 650px) {
+  body > header > div {
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px !important;
+  }
+  .dive-hud {
+    bottom: 7px;
+  }
+}
+
+/* Deep-sea pixel-themed scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #5794a7 #061826;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: #061826;
+  border-left: 2px solid #020811;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #2d6f9e;
+  border: 2px solid #020811;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: #89ecdf;
+}
