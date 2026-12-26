@@ -1,6 +1,5 @@
-{$BACKEND_DOMAIN:80} {
+{$BACKEND_DOMAIN} {
   reverse_proxy api:8000 {
     flush_interval -1
   }
 }
-
