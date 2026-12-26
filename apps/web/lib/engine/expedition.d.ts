@@ -1,0 +1,1 @@
+export function mountExpedition(root: HTMLElement): () => void;
