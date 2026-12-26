@@ -1,0 +1,20 @@
+FROM node:22-alpine AS builder
+WORKDIR /app
+RUN corepack enable
+COPY apps/web/package.json ./
+RUN pnpm install --no-frozen-lockfile
+COPY apps/web ./
+RUN pnpm build
+
+FROM node:22-alpine
+WORKDIR /app
+RUN adduser -D -u 10001 ytdx
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/package.json ./
+COPY --from=builder /app/node_modules ./node_modules
+USER ytdx
+EXPOSE 3000
+CMD ["npx", "next", "start", "-p", "3000"]
+
+
