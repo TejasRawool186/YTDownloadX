@@ -6,7 +6,6 @@ import {
   type AnalysisOut,
   type JobOut,
   type ShareOut,
-  type UserOut,
 } from "@/lib/api/client";
 import type { OceanAppState } from "@/lib/engine/oceanEngine";
 
@@ -28,11 +27,6 @@ function formatDuration(seconds?: number | null): string {
 }
 
 export default function HomePage() {
-  const [user, setUser] = useState<UserOut | null>(null);
-  const [authChecked, setAuthChecked] = useState(false);
-  const [username, setUsername] = useState("owner");
-  const [password, setPassword] = useState("");
-
   const [tab, setTab] = useState<"url" | "file">("url");
   const [urlInput, setUrlInput] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -50,14 +44,6 @@ export default function HomePage() {
   const [busy, setBusy] = useState(false);
 
   // Interactive pixel toys
-
-  useEffect(() => {
-    api
-      .me()
-      .then(setUser)
-      .catch(() => setUser(null))
-      .finally(() => setAuthChecked(true));
-  }, []);
 
   useEffect(() => {
     if (busy) {
@@ -100,22 +86,6 @@ export default function HomePage() {
     }, 1000);
     return () => clearInterval(id);
   }, [activeJob, share]);
-
-  async function handleAuth(action: "login" | "bootstrap") {
-    setError(null);
-    setBusy(true);
-    try {
-      const u =
-        action === "login"
-          ? await api.login(username, password)
-          : await api.bootstrap(username, password);
-      setUser(u);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Authentication failed");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   function handleReset() {
     setUrlInput("");
@@ -222,14 +192,14 @@ export default function HomePage() {
           stage: activeJob?.stage,
           state: activeJob?.state,
           scanning: !!urlInput.trim(),
-          fetching: busy && !!user,
-          failed: !!error && !!user,
+          fetching: busy,
+          failed: !!error,
           quality: kind === "video" ? mode : audio,
           ready: !!analysis,
         },
       }),
     );
-  }, [activeJob, urlInput, busy, user, error, mode, audio, kind, analysis]);
+  }, [activeJob, urlInput, busy, error, mode, audio, kind, analysis]);
   const liveJob =
     activeJob && !["failed", "cancelled", "completed"].includes(activeJob.state)
       ? activeJob.job_id
@@ -248,48 +218,6 @@ export default function HomePage() {
     });
     return () => feed.close();
   }, [liveJob]);
-  if (!authChecked) return null;
-  if (!user)
-    return (
-      <form
-        className="surface-login"
-        onSubmit={(e) => {
-          e.preventDefault();
-          handleAuth("login");
-        }}
-      >
-        <div>
-          <input
-            aria-label="Username"
-            autoComplete="username"
-            placeholder="Username"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-          />
-          <input
-            aria-label="Password"
-            autoComplete="current-password"
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <button disabled={busy} type="submit">
-            Sign in
-          </button>
-        </div>
-        <button
-          type="button"
-          disabled={busy}
-          title="First use only. Password must be at least 8 characters."
-          onClick={() => handleAuth("bootstrap")}
-        >
-          Create owner account
-        </button>
-        {error && <div role="alert">{error}</div>}
-      </form>
-    );
-
   const profiles =
     (kind === "video"
       ? analysis?.snapshot.supported_video_profiles

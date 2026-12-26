@@ -28,9 +28,6 @@ export function Expedition({ children }: { children: React.ReactNode }) {
           </button>
           <nav aria-label="Primary">
             {secondary && <Link href="/">Surface</Link>}
-            <Link href="/queue">Queue</Link>
-            <Link href="/history">History</Link>
-            <Link href="/settings">Settings</Link>
           </nav>
           <button id="audio" aria-label="Enable sound">
             <svg viewBox="0 0 24 24">
