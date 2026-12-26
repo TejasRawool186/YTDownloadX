@@ -4,7 +4,8 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home --uid 10001 ytdx
+RUN useradd --create-home --uid 10001 ytdx \
+    && mkdir -p /data/media && chown -R ytdx:ytdx /data/media
 COPY apps ./apps
 COPY packages ./packages
 COPY pyproject.toml ./
