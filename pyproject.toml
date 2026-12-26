@@ -26,6 +26,9 @@ dev = [
     "ruff>=0.8",
 ]
 
+[tool.setuptools.packages.find]
+include = ["apps*", "packages*"]
+
 [tool.ruff]
 line-length = 110
 target-version = "py312"
